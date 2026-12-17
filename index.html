@@ -598,6 +598,15 @@
     #miniChair.show{opacity:1; transform:none;}
     #miniChair canvas{width:100%; height:100%; display:block; filter:drop-shadow(0 3px 8px rgba(0,0,0,.28));}
   }
+  /* envío estimado */
+  .ship{margin:18px 0 4px; padding-top:14px; border-top:1px solid var(--line);}
+  .ship-title{font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--ink-soft); margin-bottom:10px;}
+  .ship-row{display:flex; gap:10px;}
+  .ship-row select, .ship-row input{flex:1 1 0; min-width:0; font:inherit; font-size:13px; color:var(--ink); background:transparent; border:1px solid var(--line); border-radius:999px; padding:10px 14px;}
+  .ship-row input{flex:0 0 130px;}
+  .ship-row select:focus, .ship-row input:focus{outline:none; border-color:var(--ink-soft);}
+  .ship .summary-line{margin-top:8px;}
+  .ship-note{font-size:11px; line-height:1.5; color:var(--ink-soft); margin-top:6px;}
 </style>
 </head>
 <body>
@@ -816,6 +825,15 @@ window.ecoRef = (function(){
       <div class="summary-total">
         <span class="label">Total estimado · IVA incluido</span>
         <span class="value" id="totalValue"></span>
+      </div>
+      <div class="ship" id="shipBox">
+        <div class="ship-title">Calculá el envío</div>
+        <div class="ship-row">
+          <select id="shipProv" aria-label="Provincia"><option value="">Provincia</option></select>
+          <input id="shipCP" type="text" inputmode="numeric" maxlength="4" placeholder="Código postal" aria-label="Código postal">
+        </div>
+        <div class="summary-line" id="shipLine" style="display:none;"><span id="shipLabel">Envío estimado</span><span id="shipValue"></span></div>
+        <div class="ship-note">Es un estimado: el costo final del envío se confirma al coordinar el pedido.</div>
       </div>
       <button class="cta" type="button" id="ctaBtn">Enviar configuración por WhatsApp</button>
       <div class="fine-print"><strong>Imágenes aproximadas.</strong> Los colores y acabados que ves en pantalla son una referencia: pueden diferir del producto real. Te recomendamos pedir fotos reales de las muestras antes de decidir.</div>
@@ -1761,13 +1779,49 @@ document.querySelectorAll(".psy").forEach(a => a.querySelector("button").addEven
   document.getElementById("configurar").scrollIntoView({behavior: REDUCED ? "auto" : "smooth"});
 }));
 
+/* ---------- envío estimado ----------
+   Caja 50×50×90 cm, 7 kg (unos 37,5 kg volumétricos en Correo Argentino).
+   Tarifas ESTIMADAS (dic 2026, Correo Argentino Clásico a domicilio, redondeadas). Ajustar acá. */
+const SHIP_TARIFAS = { cbaCapital: 20000, zona1: 60000, zona2: 80000, zona3: 105000 };
+const SHIP_ZONAS = {
+  "Buenos Aires":"zona1", "CABA":"zona1", "Córdoba":"zona1", "Entre Ríos":"zona1", "La Pampa":"zona1", "Santa Fe":"zona1",
+  "Catamarca":"zona2", "Chaco":"zona2", "Corrientes":"zona2", "Formosa":"zona2", "La Rioja":"zona2", "Mendoza":"zona2",
+  "Misiones":"zona2", "Neuquén":"zona2", "Río Negro":"zona2", "San Juan":"zona2", "San Luis":"zona2",
+  "Santiago del Estero":"zona2", "Tucumán":"zona2",
+  "Chubut":"zona3", "Jujuy":"zona3", "Salta":"zona3", "Santa Cruz":"zona3", "Tierra del Fuego":"zona3"
+};
+let shipInfo = null;  // {prov, cp, monto} cuando hay provincia elegida
+function calcShip(){
+  const prov = document.getElementById("shipProv").value;
+  const cpEl = document.getElementById("shipCP");
+  cpEl.value = cpEl.value.replace(/\D/g, "").slice(0, 4);
+  const cp = cpEl.value, n = parseInt(cp, 10);
+  const line = document.getElementById("shipLine");
+  if (!SHIP_ZONAS[prov]){ shipInfo = null; line.style.display = "none"; return; }
+  const capital = prov === "Córdoba" && n >= 5000 && n <= 5022;
+  shipInfo = { prov: capital ? "Córdoba Capital" : prov, cp: cp, monto: SHIP_TARIFAS[capital ? "cbaCapital" : SHIP_ZONAS[prov]] };
+  document.getElementById("shipLabel").textContent = "Envío estimado a " + shipInfo.prov;
+  document.getElementById("shipValue").textContent = fmt(shipInfo.monto);
+  line.style.display = "flex";
+}
+{
+  const sel = document.getElementById("shipProv");
+  Object.keys(SHIP_ZONAS).sort((a, b) => a.localeCompare(b, "es")).forEach(p => {
+    const o = document.createElement("option"); o.value = p; o.textContent = p; sel.appendChild(o);
+  });
+  sel.addEventListener("change", calcShip);
+  document.getElementById("shipCP").addEventListener("input", calcShip);
+}
+const shipText = () => shipInfo ? "Envío estimado a " + shipInfo.prov + (shipInfo.cp ? " (CP " + shipInfo.cp + ")" : "") + ": " + fmt(shipInfo.monto) + " (a confirmar)" : "";
+
 /* ---------- confirmación / WhatsApp ---------- */
 function openConfirm(){
   document.getElementById("modalLines").innerHTML =
     '<div class="row"><span>Edición</span><strong>Limitada a 20 unidades (el número se asigna al confirmar)</strong></div>' +
     '<div class="row"><span>Estructura</span><strong>' + inf(describeEst()) + '</strong></div>' +
     '<div class="row"><span>Esfera</span><strong>' + inf(describeEsf()) + '</strong></div>' +
-    '<div class="row"><span>Asiento</span><strong>' + inf(describeAsi()) + '</strong></div>';
+    '<div class="row"><span>Asiento</span><strong>' + inf(describeAsi()) + '</strong></div>' +
+    (shipInfo ? '<div class="row"><span>Envío estimado</span><strong>' + fmt(shipInfo.monto) + ' a ' + shipInfo.prov + ' (a confirmar)</strong></div>' : '');
   document.getElementById("modalTotal").textContent = document.getElementById("totalValue").dataset.val;
   const ack = document.getElementById("ackBox"); ack.checked = false;
   const cb = document.getElementById("modalConfirm"); cb.disabled = true; cb.style.opacity = ".4"; cb.style.cursor = "not-allowed";
@@ -1784,6 +1838,7 @@ function confirmSend(){
   const msg = (mix ? "Buenos días! Se me ocurre otra cosa. Armé este mix de ECO como punto de partida.\nEstructura: " : "Buenos días! Armé esta configuración de ECO.\nEstructura: ") + describeEst() +
     "\nEsfera: " + describeEsf() + "\nAsiento: " + describeAsi() +
     "\nTotal estimado: " + document.getElementById("totalValue").dataset.val +
+    (shipInfo ? "\n" + shipText() : "") +
     "\nVer mi Eco: " + location.origin + location.pathname + encodeHash() +
     (mix ? "\nSigamos la conversación por acá para hacer un pedido aún más especial." : "\nCómo seguimos?") +
     "\n\nRef: " + window.ecoRef;
